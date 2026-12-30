@@ -1,0 +1,30 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Digit Recognizer</title>
+<style>body{font:15px system-ui;background:#121826;color:#e4e9f5;max-width:760px;margin:auto;padding:20px}
+canvas{background:#000;border:2px solid #5b8cff;touch-action:none;cursor:crosshair}button{padding:8px 16px;margin:8px 6px 8px 0}
+.row{display:flex;gap:30px;flex-wrap:wrap}.p{display:flex;gap:8px;align-items:center}.p i{display:block;height:10px;background:#5b8cff}
+td,th{border:1px solid #3a4664;padding:5px 9px;text-align:center}table{border-collapse:collapse;margin-bottom:16px}#d{font-size:64px}</style>
+<h1>Handwritten Digit Recognizer</h1><div class="row"><div>
+<canvas id="c" width="256" height="256"></canvas><br><button id="go">Predict</button><button id="cl">Clear</button>
+<p>Draw one large digit (0–9).</p></div><div><div id="d">?</div><div id="pr"></div></div></div>
+<h2>Model comparison</h2><div id="m" style="overflow:auto"></div>
+<script>
+const $=i=>document.getElementById(i),c=$('c'),x=c.getContext('2d',{willReadFrequently:true});let down=false;
+const pos=e=>{const r=c.getBoundingClientRect();return[e.clientX-r.left-2,e.clientY-r.top-2]};
+c.onpointerdown=e=>{down=true;x.lineWidth=24;x.lineCap=x.lineJoin='round';x.strokeStyle='#fff';x.beginPath();x.moveTo(...pos(e));x.lineTo(...pos(e));x.stroke()};
+c.onpointermove=e=>{if(down){x.lineTo(...pos(e));x.stroke()}};onpointerup=()=>down=false;
+$('cl').onclick=()=>{x.clearRect(0,0,256,256);$('d').textContent='?';$('pr').innerHTML=''};
+function pixels(){ // crop, scale to 32x32, then count lit pixels in 4x4 blocks like the dataset
+ const a=x.getImageData(0,0,256,256).data;let l=256,t=256,r=-1,b=-1;
+ for(let j=0;j<256;j++)for(let i=0;i<256;i++)if(a[(j*256+i)*4+3]>127){l=Math.min(l,i);r=Math.max(r,i);t=Math.min(t,j);b=Math.max(b,j)}
+ if(r<0)return null;
+ const s=document.createElement('canvas');s.width=s.height=32;const g=s.getContext('2d');
+ const w=r-l+1,h=b-t+1,k=32/Math.max(w,h);g.drawImage(c,l,t,w,h,(32-w*k)/2,(32-h*k)/2,w*k,h*k);
+ const q=g.getImageData(0,0,32,32).data,out=Array(64).fill(0);
+ for(let j=0;j<32;j++)for(let i=0;i<32;i++)if(q[(j*32+i)*4+3]>127)out[(j>>2)*8+(i>>2)]++;
+ return out}
+$('go').onclick=async()=>{const p=pixels();if(!p){$('pr').textContent='Draw a digit first.';return}
+ try{const r=await fetch('/api/predict',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pixels:p})});const d=await r.json();if(!r.ok)throw 0;
+ $('d').textContent=d.digit;$('pr').innerHTML=d.probabilities.map((v,i)=>`<div class="p">${i}<i style="width:${v*150}px"></i>${(v*100).toFixed(1)}%</div>`).join('')}
+ catch{$('pr').textContent='Prediction failed.'}};
+fetch('/api/metrics').then(r=>r.json()).then(d=>{$('m').innerHTML='<table><tr><th>Model</th><th>CV %</th><th>Test %</th><th>F1 %</th></tr>'+d.results.map(r=>`<tr><td>${r.model}${r.model===d.best?' ★':''}</td><td>${r.cv}</td><td>${r.accuracy}</td><td>${r.f1}</td></tr>`).join('')+'</table><h2>Confusion matrix (rows actual, columns predicted)</h2><table><tr><th></th>'+[...Array(10).keys()].map(i=>`<th>${i}</th>`).join('')+'</tr>'+d.confusion.map((r,i)=>`<tr><th>${i}</th>${r.map(v=>`<td>${v}</td>`).join('')}</tr>`).join('')+'</table>'});
+</script>
